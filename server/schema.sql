@@ -1,0 +1,66 @@
+-- Enable PostGIS for geospatial route matching & btree_gist for exclusion constraints
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+CREATE TABLE IF NOT EXISTS rides (
+  id BIGSERIAL PRIMARY KEY,
+  driver_id TEXT NOT NULL DEFAULT 'demo-driver',
+  origin TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  departure_at TIMESTAMPTZ NOT NULL,
+  estimated_arrival_at TIMESTAMPTZ,
+  vehicle_type TEXT NOT NULL DEFAULT 'CAR',
+  vehicle_model TEXT,
+  total_seats INTEGER NOT NULL,
+  available_seats INTEGER NOT NULL,
+  price_per_seat NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  idempotency_key TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Upgrade existing table safely without losing saved rides
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS driver_id TEXT NOT NULL DEFAULT 'demo-driver';
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS estimated_arrival_at TIMESTAMPTZ;
+UPDATE rides SET estimated_arrival_at = departure_at + interval '2 hours' WHERE estimated_arrival_at IS NULL;
+ALTER TABLE rides ALTER COLUMN estimated_arrival_at SET NOT NULL;
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+
+-- Prevent duplicate rides on double-click / network retry
+CREATE UNIQUE INDEX IF NOT EXISTS rides_idempotency_key_idx
+  ON rides (idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+-- DB-level invariants (never trust frontend alone)
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_vehicle_type_check;
+ALTER TABLE rides ADD CONSTRAINT rides_vehicle_type_check
+  CHECK (vehicle_type IN ('CAR', 'BIKE'));
+
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_seats_range_check;
+ALTER TABLE rides ADD CONSTRAINT rides_seats_range_check
+  CHECK (total_seats >= 1 AND total_seats <= 6 AND available_seats >= 0 AND available_seats <= total_seats);
+
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_bike_seat_check;
+ALTER TABLE rides ADD CONSTRAINT rides_bike_seat_check
+  CHECK (vehicle_type <> 'BIKE' OR total_seats = 1);
+
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_price_check;
+ALTER TABLE rides ADD CONSTRAINT rides_price_check
+  CHECK (price_per_seat >= 0);
+
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_route_diff_check;
+ALTER TABLE rides ADD CONSTRAINT rides_route_diff_check
+  CHECK (LOWER(TRIM(origin)) <> LOWER(TRIM(destination)));
+
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_arrival_after_departure_check;
+ALTER TABLE rides ADD CONSTRAINT rides_arrival_after_departure_check
+  CHECK (estimated_arrival_at > departure_at);
+
+-- Prevent overlapping OPEN rides for the same driver
+ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_no_driver_overlap;
+ALTER TABLE rides ADD CONSTRAINT rides_no_driver_overlap
+  EXCLUDE USING gist (
+    driver_id WITH =,
+    tstzrange(departure_at, estimated_arrival_at, '[)') WITH &&
+  )
+  WHERE (status = 'OPEN');

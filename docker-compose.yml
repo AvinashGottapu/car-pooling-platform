@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: pooling-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pooling
+      POSTGRES_PASSWORD: pooling_dev_password
+      POSTGRES_DB: pooling
+    ports:
+      - "5434:5432"
+    volumes:
+      - pooling_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pooling -d pooling"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pooling_pgdata:

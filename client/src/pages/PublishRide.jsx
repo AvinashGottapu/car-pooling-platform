@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth, SignInButton } from '@clerk/react';
 import { Car, Bike, Plus, X } from 'lucide-react';
 import { getRides, publishRide } from '../services/api';
+import PlaceInput from '../components/PlaceInput';
 
 export default function PublishRide() {
   const { isSignedIn, getToken } = useAuth();
@@ -124,23 +125,19 @@ export default function PublishRide() {
 
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">From (Origin)</label>
-          <input
-            type="text"
-            placeholder="e.g. Campus Main Gate, Hyderabad"
+          <PlaceInput
+            placeholder="e.g. Parvathipuram Manyam"
             value={origin}
-            onChange={(e) => setOrigin(e.target.value)}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            onChange={(val) => setOrigin(val)}
           />
         </div>
 
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">To (Destination)</label>
-          <input
-            type="text"
-            placeholder="e.g. Vijayawada Bus Stand"
+          <PlaceInput
+            placeholder="e.g. Visakhapatnam"
             value={destination}
-            onChange={(e) => setDestination(e.target.value)}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            onChange={(val) => setDestination(val)}
           />
         </div>
 
@@ -149,19 +146,14 @@ export default function PublishRide() {
             Via Stops <span className="text-slate-400 font-normal">(optional — forces route through these cities)</span>
           </label>
           <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder="e.g. Vijayawada"
-              value={viaInput}
-              onChange={(e) => setViaInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddViaStop();
-                }
-              }}
-              className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+            <div className="flex-1">
+              <PlaceInput
+                placeholder="e.g. Vijayawada"
+                value={viaInput}
+                onChange={(val) => setViaInput(val)}
+                onEnter={handleAddViaStop}
+              />
+            </div>
             <button
               type="button"
               onClick={handleAddViaStop}

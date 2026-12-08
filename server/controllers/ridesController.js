@@ -1,6 +1,6 @@
 import { getAuth } from '@clerk/express';
 import { getRides, getRideByIdempotencyKey, addRide, searchMatchingRides } from '../db.js';
-import { buildRideRoute, geocodePlace } from '../services/routing.js';
+import { buildRideRoute, geocodePlace, suggestPlaces } from '../services/routing.js';
 
 /**
  * List all published rides.
@@ -16,10 +16,49 @@ export async function listRides(req, res) {
 }
 
 /**
+ * Suggest places for autocomplete using Photon (with Nominatim fallback).
+ */
+export async function suggestLocations(req, res) {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 2) {
+    return res.json([]);
+  }
+
+  try {
+    const suggestions = await suggestPlaces(q, 8);
+    res.json(suggestions);
+  } catch (err) {
+    res.status(err.status || 502).json({
+      error: err.message || 'Could not fetch place suggestions.',
+    });
+  }
+}
+
+function parseOptionalCoord(lngRaw, latRaw) {
+  if (lngRaw === undefined || latRaw === undefined) return null;
+  const lng = Number(lngRaw);
+  const lat = Number(latRaw);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return null;
+  return { lng, lat };
+}
+
+/**
  * Search OPEN rides whose driving route passes near pickup -> drop in the right direction.
  */
 export async function searchRides(req, res) {
-  const { pickup, drop, radiusKm, date, vehicleType, minSeats } = req.query;
+  const {
+    pickup,
+    drop,
+    pickupLng,
+    pickupLat,
+    dropLng,
+    dropLat,
+    radiusKm,
+    date,
+    vehicleType,
+    minSeats,
+  } = req.query;
 
   const cleanPickup = typeof pickup === 'string' ? pickup.trim() : '';
   const cleanDrop = typeof drop === 'string' ? drop.trim() : '';
@@ -54,11 +93,11 @@ export async function searchRides(req, res) {
     return res.status(400).json({ error: 'date must be in YYYY-MM-DD format.' });
   }
 
-  let pickupPoint;
-  let dropPoint;
+  let pickupPoint = parseOptionalCoord(pickupLng, pickupLat);
+  let dropPoint = parseOptionalCoord(dropLng, dropLat);
   try {
-    pickupPoint = await geocodePlace(cleanPickup);
-    dropPoint = await geocodePlace(cleanDrop);
+    if (!pickupPoint) pickupPoint = await geocodePlace(cleanPickup);
+    if (!dropPoint) dropPoint = await geocodePlace(cleanDrop);
   } catch (err) {
     return res.status(err.status || 502).json({
       error: err.message || 'Could not resolve pickup or drop location.',

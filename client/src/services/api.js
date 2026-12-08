@@ -14,8 +14,30 @@ export async function getRides() {
   return data;
 }
 
-export async function searchRides({ pickup, drop, radiusKm = 15, date, vehicleType, minSeats = 1 }) {
+export async function suggestPlaces(q) {
+  const { data } = await api.get('/api/rides/places', { params: { q } });
+  return data;
+}
+
+export async function searchRides({
+  pickup,
+  drop,
+  pickupPoint,
+  dropPoint,
+  radiusKm = 15,
+  date,
+  vehicleType,
+  minSeats = 1,
+}) {
   const params = { pickup, drop, radiusKm, minSeats };
+  if (pickupPoint) {
+    params.pickupLng = pickupPoint.lng;
+    params.pickupLat = pickupPoint.lat;
+  }
+  if (dropPoint) {
+    params.dropLng = dropPoint.lng;
+    params.dropLat = dropPoint.lat;
+  }
   if (date) params.date = date;
   if (vehicleType) params.vehicleType = vehicleType;
 

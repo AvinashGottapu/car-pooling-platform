@@ -29,3 +29,22 @@
 | **Operators** | `=`, `>`, `<` | `&&` (overlaps), `@>` (contains), map distance |
 
 ---
+
+
+## Feature 2: Find Rides Along Any Route (`GET /api/rides/search`)
+
+### Problem - 1: Plain Text Can't Match Middle Stops or Different Highways
+- **Problem:** If a driver posts **Vizag → Hyderabad** (via **Vijayawada**), a rider searching **Vijayawada → Hyderabad** should match. But if the driver goes via **Warangal**, it should **not** match. Plain text `origin` and `destination` can't tell which road was taken.
+- **How we solved it:** On publish, **Nominatim** converts city names (plus optional `viaStops`) into GPS points, and **OSRM** returns the real driving road as a `LineString` (hundreds of road points). PostgreSQL + PostGIS stores that road line in `route_geom`.
+
+### Problem - 2: Pickup & Drop Must Be Near the Road and in the Same Direction
+- **Problem:** Both `pickup` and `drop` must be close to the driver's road, and `pickup` must come **before** `drop` (so **Hyderabad → Vijayawada** doesn't match a **Vizag → Hyderabad** ride).
+- **How we solved it:** On search, PostGIS checks two rules on `route_geom`:
+  1. `ST_DWithin(route_geom::geography, point::geography, radiusMeters)` — ensures `pickup` and `drop` are within the max detour (e.g. 15 km) of the road.
+  2. `ST_LineLocatePoint(route_geom, pickup) < ST_LineLocatePoint(route_geom, drop)` — turns each point into a `0.0 → 1.0` position along the road and ensures `pickup` comes first.
+
+### Problem - 3: Fast Search With Many Rides
+- **Problem:** Checking thousands of road points for every ride in the table would be slow.
+- **How we solved it:** We added a `GIST` index (`rides_route_geog_idx`) on `route_geom::geography`. PostgreSQL first filters using each route's **bounding box** ($O(\log n)$) to skip far-away rides in microseconds, then runs exact distance math only on the few nearby routes.
+- parent is the largest box containing all small boxes (child ) then so far... 
+---

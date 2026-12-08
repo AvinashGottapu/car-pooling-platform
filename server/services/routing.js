@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 const DEFAULT_NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+const DEFAULT_PHOTON_URL = 'https://photon.komoot.io/api';
 const DEFAULT_OSRM_URL = 'https://router.project-osrm.org/route/v1/driving';
 const USER_AGENT = process.env.ROUTING_USER_AGENT || 'CampusPool/1.0 (campus-carpooling-dev)';
 
@@ -12,8 +13,81 @@ function createRoutingError(message, status = 502) {
   return err;
 }
 
+function formatPhotonFeature(feature) {
+  const props = feature?.properties || {};
+  const coords = feature?.geometry?.coordinates || [];
+  const lng = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+
+  const parts = [
+    props.name,
+    props.county || props.city || props.town || props.village,
+    props.state,
+    props.country,
+  ].filter(Boolean);
+
+  const uniqueParts = parts.filter((part, idx) => idx === 0 || part !== parts[idx - 1]);
+
+  return {
+    label: uniqueParts.join(', ') || 'Unknown location',
+    lng,
+    lat,
+  };
+}
+
+/**
+ * Suggest matching places for autocomplete using Photon (with Nominatim fallback).
+ */
+export async function suggestPlaces(query, limit = 8) {
+  const clean = typeof query === 'string' ? query.trim() : '';
+  if (clean.length < 2) return [];
+
+  const photonUrl = process.env.PHOTON_URL || DEFAULT_PHOTON_URL;
+  try {
+    const { data } = await axios.get(photonUrl, {
+      params: { q: clean, limit },
+      headers: { 'User-Agent': USER_AGENT },
+      timeout: 5000,
+    });
+
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const suggestions = features.map(formatPhotonFeature).filter(Boolean);
+    if (suggestions.length > 0) {
+      return suggestions;
+    }
+  } catch {
+    // Fall through to Nominatim fallback
+  }
+
+  const nominatimUrl = process.env.NOMINATIM_URL || DEFAULT_NOMINATIM_URL;
+  try {
+    const { data } = await axios.get(nominatimUrl, {
+      params: { format: 'json', limit, q: clean },
+      headers: { 'User-Agent': USER_AGENT },
+      timeout: 5000,
+    });
+    if (!Array.isArray(data)) return [];
+    return data
+      .map((hit) => {
+        const lng = Number(hit.lon);
+        const lat = Number(hit.lat);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+        return { label: hit.display_name, lng, lat };
+      })
+      .filter(Boolean);
+  } catch (err) {
+    const status = err.response?.status;
+    throw createRoutingError(
+      status ? `Geocoding service failed (${status}).` : 'Geocoding service unavailable.',
+      502
+    );
+  }
+}
+
 /**
  * Geocode a place name (city, campus, landmark) into { lng, lat, displayName }.
+ * Uses Nominatim with automatic Photon fallback so 503 rate limits don't break searches.
  */
 export async function geocodePlace(placeName) {
   const query = typeof placeName === 'string' ? placeName.trim() : '';
@@ -28,36 +102,39 @@ export async function geocodePlace(placeName) {
 
   const nominatimUrl = process.env.NOMINATIM_URL || DEFAULT_NOMINATIM_URL;
 
-  let results;
   try {
     const { data } = await axios.get(nominatimUrl, {
       params: { format: 'json', limit: 1, q: query },
       headers: { 'User-Agent': USER_AGENT },
+      timeout: 5000,
     });
-    results = data;
-  } catch (err) {
-    const status = err.response?.status;
-    throw createRoutingError(
-      status ? `Geocoding service failed (${status}).` : 'Geocoding service unavailable.',
-      502
-    );
+
+    if (Array.isArray(data) && data.length > 0) {
+      const hit = data[0];
+      const point = {
+        lng: Number(hit.lon),
+        lat: Number(hit.lat),
+        displayName: hit.display_name,
+      };
+      if (Number.isFinite(point.lng) && Number.isFinite(point.lat)) {
+        geocodeCache.set(cacheKey, point);
+        return point;
+      }
+    }
+  } catch {
+    // Fall back to Photon on Nominatim 503/429/timeout
   }
 
-  if (!Array.isArray(results) || results.length === 0) {
+  const photonHits = await suggestPlaces(query, 1);
+  if (photonHits.length === 0) {
     throw createRoutingError(`Could not find location: "${query}".`, 400);
   }
 
-  const hit = results[0];
   const point = {
-    lng: Number(hit.lon),
-    lat: Number(hit.lat),
-    displayName: hit.display_name,
+    lng: photonHits[0].lng,
+    lat: photonHits[0].lat,
+    displayName: photonHits[0].label,
   };
-
-  if (!Number.isFinite(point.lng) || !Number.isFinite(point.lat)) {
-    throw createRoutingError(`Invalid coordinates returned for "${query}".`, 502);
-  }
-
   geocodeCache.set(cacheKey, point);
   return point;
 }
@@ -79,6 +156,7 @@ export async function fetchDrivingRoute(waypoints) {
     const response = await axios.get(url, {
       params: { overview: 'full', geometries: 'geojson' },
       headers: { 'User-Agent': USER_AGENT },
+      timeout: 8000,
     });
     data = response.data;
   } catch (err) {

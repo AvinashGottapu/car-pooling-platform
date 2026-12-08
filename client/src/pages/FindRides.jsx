@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Search, MapPin, Car, Bike } from 'lucide-react';
 import { searchRides } from '../services/api';
+import PlaceInput from '../components/PlaceInput';
 
 export default function FindRides() {
   const [pickup, setPickup] = useState('');
+  const [pickupPoint, setPickupPoint] = useState(null);
   const [drop, setDrop] = useState('');
+  const [dropPoint, setDropPoint] = useState(null);
   const [date, setDate] = useState('');
   const [radiusKm, setRadiusKm] = useState(15);
   const [vehicleType, setVehicleType] = useState('');
@@ -28,6 +31,8 @@ export default function FindRides() {
       const data = await searchRides({
         pickup: pickup.trim(),
         drop: drop.trim(),
+        pickupPoint,
+        dropPoint,
         radiusKm: Number(radiusKm),
         date: date || undefined,
         vehicleType: vehicleType || undefined,
@@ -67,23 +72,25 @@ export default function FindRides() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Pickup</label>
-            <input
-              type="text"
-              placeholder="e.g. Vijayawada"
+            <PlaceInput
+              placeholder="e.g. Narsipuram"
               value={pickup}
-              onChange={(e) => setPickup(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(val, coords) => {
+                setPickup(val);
+                setPickupPoint(coords);
+              }}
             />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Drop-off</label>
-            <input
-              type="text"
-              placeholder="e.g. Hyderabad"
+            <PlaceInput
+              placeholder="e.g. Vizag"
               value={drop}
-              onChange={(e) => setDrop(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(val, coords) => {
+                setDrop(val);
+                setDropPoint(coords);
+              }}
             />
           </div>
         </div>

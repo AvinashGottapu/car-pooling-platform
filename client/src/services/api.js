@@ -14,9 +14,20 @@ export async function getRides() {
   return data;
 }
 
-export async function publishRide(payload, idempotencyKey) {
-  const { data } = await api.post('/api/rides', payload, {
-    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
-  });
+export async function searchRides({ pickup, drop, radiusKm = 15, date, vehicleType, minSeats = 1 }) {
+  const params = { pickup, drop, radiusKm, minSeats };
+  if (date) params.date = date;
+  if (vehicleType) params.vehicleType = vehicleType;
+
+  const { data } = await api.get('/api/rides/search', { params });
+  return data;
+}
+
+export async function publishRide(payload, idempotencyKey, token) {
+  const headers = {};
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const { data } = await api.post('/api/rides', payload, { headers });
   return data;
 }

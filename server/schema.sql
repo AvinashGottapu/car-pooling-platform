@@ -64,3 +64,12 @@ ALTER TABLE rides ADD CONSTRAINT rides_no_driver_overlap
     tstzrange(departure_at, estimated_arrival_at, '[)') WITH &&
   )
   WHERE (status = 'OPEN');
+
+-- Geospatial columns for PostGIS route matching
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS via_stops TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS origin_point GEOMETRY(Point, 4326);
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS destination_point GEOMETRY(Point, 4326);
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS route_geom GEOMETRY(LineString, 4326);
+
+CREATE INDEX IF NOT EXISTS rides_route_geog_idx
+  ON rides USING GIST ((route_geom::geography));

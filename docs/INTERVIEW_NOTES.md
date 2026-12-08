@@ -17,4 +17,15 @@
 - **Problem:** A driver shouldn't be able to post two rides at the same time (like 5:00 PM and 5:30 PM), even from two tabs at the exact same millisecond. A normal `SELECT` check in Node.js fails if both requests check before either saves.
 - **How we solved it:** We added `driver_id`, `estimated_arrival_at` (provided by the driver, checked `> departure_at`), and PostgreSQL's `btree_gist` `EXCLUDE USING gist` rule on `(driver_id, time_window)` for `OPEN` rides. PostgreSQL checks overlapping time windows atomically inside the index, and if it overlaps, our server catches `23P01` and returns `409 Conflict`.
 
+### Quick Note: B-Tree vs. GiST (PostgreSQL Indexes)
+- **B-Tree:** Normal index for simple exact matches and sorting (`Numbers, Dates, Text` using `=`, `>`, `<`) — e.g. `Idempotency-Key`.
+- **GiST:** Special index for **ranges and map/location data** (`Time ranges, Maps/PostGIS` using `&&` overlap, `@>` contains, spatial search) — e.g. overlapping ride times & route matching.
+
+| | **B-Tree** | **GiST** |
+| :--- | :--- | :--- |
+| **Type** | Traditional index | Generalized search tree (boxes/containers) |
+| **Best for** | Exact match & sorting | Ranges, maps, & spatial search |
+| **Data** | Numbers, dates, text | Time ranges (`tstzrange`), geometry / PostGIS |
+| **Operators** | `=`, `>`, `<` | `&&` (overlaps), `@>` (contains), map distance |
+
 ---

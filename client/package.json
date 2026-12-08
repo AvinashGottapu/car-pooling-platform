@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@clerk/clerk-react": "^5.61.8",
+    "@clerk/react": "^6.20.1",
     "@tailwindcss/vite": "^4.3.0",
     "axios": "^1.22.0",
     "lucide-react": "^1.17.0",

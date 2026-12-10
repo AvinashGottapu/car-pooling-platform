@@ -48,3 +48,34 @@
 - **How we solved it:** We added a `GIST` index (`rides_route_geog_idx`) on `route_geom::geography`. PostgreSQL first filters using each route's **bounding box** ($O(\log n)$) to skip far-away rides in microseconds, then runs exact distance math only on the few nearby routes.
 - parent is the largest box containing all small boxes (child ) then so far... 
 ---
+
+
+## Feature 3: Request-to-Join & Driver Approval (`POST /api/rides/:id/requests`, `PATCH /api/requests/:id/accept`)
+
+### Why Request-to-Join Instead of Instant Booking?
+- In car and bike pooling, drivers want to check who is joining (verified name, photo, pickup/drop, note) before approving — instead of giving the seat to whoever clicks first.
+- Multiple riders can send a `PENDING` request, and the driver chooses who to **Accept** or **Reject**.
+
+### Topic 1: Duplicate Requests on Weak Wi-Fi or Double-Click
+- **Problem:** If Wi-Fi drops after saving a `PENDING` request, the browser retries and could create 2 requests. Or a rider could open two tabs and click at the same time.
+- **How we solved it:**
+  1. `Idempotency-Key` (`ride_requests_idempotency_key_idx` `UNIQUE` index) — retries with the same key return `200 OK` with the original saved request (`idempotentReplay: true`).
+  2. `ride_requests_active_rider_idx` (`UNIQUE (ride_id, rider_id) WHERE status IN ('PENDING', 'ACCEPTED', 'REJECTED')`) — PostgreSQL allows only one active/rejected request per rider per ride (blocking duplicate tabs and preventing rejected riders from spamming, while still allowing `CANCELLED` riders to re-request).
+
+### Topic 2: Stopping Overbooking When Driver Accepts (`FOR UPDATE` Lock)
+- **Problem:** If `1` seat is left and a driver clicks **Accept** on two requests in two tabs at the exact same millisecond, both normal `SELECT` queries would read `available_seats = 1` and both would accept — overbooking the ride.
+- **How we solved it:** `acceptRideRequest` wraps the work in `BEGIN ... COMMIT` and uses `SELECT ... FOR UPDATE` on `ride_requests` and `rides`. Tab 2 **waits** at the row lock until Tab 1 commits (`available_seats = 0`), then sees `0` seats left and returns `409 Conflict`.
+
+### Topic 3: Safe Cancel & Seat Restore
+- **Problem:** A rider might cancel a `PENDING` request, or cancel an already `ACCEPTED` request (so the seat must go back to the ride), even at the same instant a driver clicks Accept.
+- **How we solved it:** `cancelRideRequest` locks the `ride_requests` row with `FOR UPDATE`, marks it `CANCELLED`, and if it was `ACCEPTED`, atomically adds `seats_requested` back to `rides.available_seats` inside the same transaction.
+
+### Topic 4: Avoiding Deadlocks Between Accept & Cancel
+- **Problem:** If `Accept` locks `rides` then `ride_requests`, while `Cancel` locks `ride_requests` then `rides`, they could deadlock each other.
+- **How we solved it:** Both `acceptRideRequest` and `cancelRideRequest` lock in the **exact same order** (`ride_requests` first → `rides` second), so deadlocks cannot happen between them.
+
+### Topic 5: Syncing Verified User Profiles (`users`)
+- **Problem:** Clerk stores user names and avatars, while PostgreSQL only had raw `user_...` IDs.
+- **How we solved it:** `syncClerkUser(userId)` fetches the user's name, email, and avatar from Clerk and upserts them into PostgreSQL's `users` table (cached for 5 minutes in memory) so ride cards and request lists show real profiles.
+
+---

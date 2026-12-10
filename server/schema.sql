@@ -73,3 +73,51 @@ ALTER TABLE rides ADD COLUMN IF NOT EXISTS route_geom GEOMETRY(LineString, 4326)
 
 CREATE INDEX IF NOT EXISTS rides_route_geog_idx
   ON rides USING GIST ((route_geom::geography));
+
+
+-- Verified user profiles synced from Clerk
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT,
+  avatar_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Feature 3: Request-to-Join + Driver Approval
+CREATE TABLE IF NOT EXISTS ride_requests (
+  id BIGSERIAL PRIMARY KEY,
+  ride_id BIGINT NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+  rider_id TEXT NOT NULL,
+  pickup_label TEXT,
+  drop_label TEXT,
+  seats_requested INTEGER NOT NULL DEFAULT 1,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  idempotency_key TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE ride_requests DROP CONSTRAINT IF EXISTS ride_requests_seats_check;
+ALTER TABLE ride_requests ADD CONSTRAINT ride_requests_seats_check
+  CHECK (seats_requested >= 1 AND seats_requested <= 6);
+
+ALTER TABLE ride_requests DROP CONSTRAINT IF EXISTS ride_requests_status_check;
+ALTER TABLE ride_requests ADD CONSTRAINT ride_requests_status_check
+  CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'));
+
+-- Prevent duplicate requests on double-click / network retry
+CREATE UNIQUE INDEX IF NOT EXISTS ride_requests_idempotency_key_idx
+  ON ride_requests (idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+-- One active or previously rejected request per rider per ride (CANCELLED can re-request)
+DROP INDEX IF EXISTS ride_requests_active_rider_idx;
+CREATE UNIQUE INDEX ride_requests_active_rider_idx
+  ON ride_requests (ride_id, rider_id)
+  WHERE status IN ('PENDING', 'ACCEPTED', 'REJECTED');
+
+CREATE INDEX IF NOT EXISTS ride_requests_ride_status_idx
+  ON ride_requests (ride_id, status);

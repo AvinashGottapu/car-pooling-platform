@@ -1,6 +1,13 @@
 import { getAuth } from '@clerk/express';
-import { getRides, getRideByIdempotencyKey, addRide, searchMatchingRides } from '../db.js';
+import {
+  getRides,
+  getRideByIdempotencyKey,
+  addRide,
+  searchMatchingRides,
+  getDriverRidesWithRequests,
+} from '../db.js';
 import { buildRideRoute, geocodePlace, suggestPlaces } from '../services/routing.js';
+import { syncClerkUser } from '../services/clerkUser.js';
 
 /**
  * List all published rides.
@@ -12,6 +19,24 @@ export async function listRides(req, res) {
   } catch (err) {
     console.error('Failed to fetch rides:', err);
     res.status(500).json({ error: 'Database error fetching rides' });
+  }
+}
+
+/**
+ * GET /api/rides/mine - List signed-in driver's published rides and incoming requests.
+ */
+export async function listMyPublishedRides(req, res) {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Please sign in to view your published rides.' });
+  }
+
+  try {
+    const rides = await getDriverRidesWithRequests(userId);
+    res.json(rides);
+  } catch (err) {
+    console.error('Failed to fetch driver rides:', err);
+    res.status(500).json({ error: 'Database error fetching your rides.' });
   }
 }
 
@@ -134,6 +159,8 @@ export async function createRide(req, res) {
   if (!userId) {
     return res.status(401).json({ error: 'Please sign in to publish a ride.' });
   }
+
+  await syncClerkUser(userId);
 
   const idempotencyKey = req.get('Idempotency-Key')?.trim() || null;
   const driverId = userId;

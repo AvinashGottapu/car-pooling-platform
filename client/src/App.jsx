@@ -2,6 +2,7 @@ import { ClerkProvider, Show, SignInButton, UserButton } from '@clerk/react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import FindRides from './pages/FindRides';
 import PublishRide from './pages/PublishRide';
+import MyRides from './pages/MyRides';
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -36,6 +37,9 @@ export default function App() {
                   <NavLink to="/publish" className={navClass}>
                     Publish Ride
                   </NavLink>
+                  <NavLink to="/my-rides" className={navClass}>
+                    My Rides
+                  </NavLink>
                 </nav>
               </div>
               <div className="flex items-center gap-3">
@@ -57,6 +61,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<FindRides />} />
               <Route path="/publish" element={<PublishRide />} />
+              <Route path="/my-rides" element={<MyRides />} />
             </Routes>
           </main>
         </div>

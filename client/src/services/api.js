@@ -53,3 +53,41 @@ export async function publishRide(payload, idempotencyKey, token) {
   const { data } = await api.post('/api/rides', payload, { headers });
   return data;
 }
+
+function authConfig(token) {
+  return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+}
+
+export async function requestToJoinRide(rideId, payload, idempotencyKey, token) {
+  const headers = {};
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const { data } = await api.post(`/api/rides/${rideId}/requests`, payload, { headers });
+  return data;
+}
+
+export async function getMyRequests(token) {
+  const { data } = await api.get('/api/requests/mine', authConfig(token));
+  return data;
+}
+
+export async function cancelRideRequest(requestId, token) {
+  const { data } = await api.patch(`/api/requests/${requestId}/cancel`, {}, authConfig(token));
+  return data;
+}
+
+export async function getMyPublishedRides(token) {
+  const { data } = await api.get('/api/rides/mine', authConfig(token));
+  return data;
+}
+
+export async function acceptRideRequest(requestId, token) {
+  const { data } = await api.patch(`/api/requests/${requestId}/accept`, {}, authConfig(token));
+  return data;
+}
+
+export async function rejectRideRequest(requestId, token) {
+  const { data } = await api.patch(`/api/requests/${requestId}/reject`, {}, authConfig(token));
+  return data;
+}

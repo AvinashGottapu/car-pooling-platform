@@ -85,6 +85,23 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Passenger verification & trust level
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_verified_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_provider_ref TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS trust_level TEXT NOT NULL DEFAULT 'BASIC';
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_trust_level_check;
+ALTER TABLE users ADD CONSTRAINT users_trust_level_check
+  CHECK (trust_level IN ('BASIC', 'PHONE_VERIFIED', 'ID_VERIFIED'));
+
+-- One verified phone number can belong to only one account
+CREATE UNIQUE INDEX IF NOT EXISTS users_verified_phone_idx
+  ON users (phone_number)
+  WHERE phone_verified = TRUE AND phone_number IS NOT NULL;
+
 -- Feature 3: Request-to-Join + Driver Approval
 CREATE TABLE IF NOT EXISTS ride_requests (
   id BIGSERIAL PRIMARY KEY,

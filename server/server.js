@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import { clerkMiddleware } from '@clerk/express';
 import ridesRouter from './routes/rides.js';
 import requestsRouter from './routes/requests.js';
+import usersRouter from './routes/users.js';
 import { initDB } from './db.js';
 
 dotenv.config();
@@ -15,6 +16,7 @@ app.use(clerkMiddleware());
 
 app.use('/api/rides', ridesRouter);
 app.use('/api/requests', requestsRouter);
+app.use('/api/users', usersRouter);
 
 app.get('/', (req, res) => {
   res.send({ ok: true, message: 'Pooling server running (PostgreSQL + PostGIS)' });

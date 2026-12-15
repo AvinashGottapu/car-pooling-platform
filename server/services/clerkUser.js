@@ -7,11 +7,11 @@ const lastSynced = new Map();
 /**
  * Fetch the latest user profile from Clerk and upsert it into PostgreSQL `users`.
  */
-export async function syncClerkUser(userId) {
+export async function syncClerkUser(userId, { force = false } = {}) {
   if (!userId) return null;
 
   const cachedAt = lastSynced.get(userId);
-  if (cachedAt && Date.now() - cachedAt < SYNC_TTL_MS) {
+  if (!force && cachedAt && Date.now() - cachedAt < SYNC_TTL_MS) {
     return null;
   }
 
@@ -27,6 +27,13 @@ export async function syncClerkUser(userId) {
       clerkUser.emailAddresses?.[0]?.emailAddress ||
       null;
 
+    const verifiedPhone =
+      clerkUser.phoneNumbers?.find(
+        (p) => p.id === clerkUser.primaryPhoneNumberId && p.verification?.status === 'verified'
+      ) ||
+      clerkUser.phoneNumbers?.find((p) => p.verification?.status === 'verified') ||
+      null;
+
     const name = fullName || clerkUser.username || email?.split('@')[0] || 'User';
 
     const saved = await upsertUser({
@@ -34,6 +41,8 @@ export async function syncClerkUser(userId) {
       name,
       email,
       avatarUrl: clerkUser.imageUrl || null,
+      phoneNumber: verifiedPhone?.phoneNumber || null,
+      phoneVerified: Boolean(verifiedPhone),
     });
 
     lastSynced.set(userId, Date.now());

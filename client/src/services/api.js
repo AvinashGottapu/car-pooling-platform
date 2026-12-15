@@ -91,3 +91,18 @@ export async function rejectRideRequest(requestId, token) {
   const { data } = await api.patch(`/api/requests/${requestId}/reject`, {}, authConfig(token));
   return data;
 }
+
+export async function getMe(token) {
+  const { data } = await api.get('/api/users/me', authConfig(token));
+  return data;
+}
+
+export async function startPhoneVerification(phoneNumber, token) {
+  const { data } = await api.post('/api/users/verify-phone/start', { phoneNumber }, authConfig(token));
+  return data;
+}
+
+export async function confirmPhoneVerification(otp, token) {
+  const { data } = await api.post('/api/users/verify-phone/confirm', { otp }, authConfig(token));
+  return data;
+}

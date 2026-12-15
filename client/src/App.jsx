@@ -3,6 +3,7 @@ import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import FindRides from './pages/FindRides';
 import PublishRide from './pages/PublishRide';
 import MyRides from './pages/MyRides';
+import VerifyProfile from './pages/VerifyProfile';
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -40,6 +41,9 @@ export default function App() {
                   <NavLink to="/my-rides" className={navClass}>
                     My Rides
                   </NavLink>
+                  <NavLink to="/profile" className={navClass}>
+                    Profile
+                  </NavLink>
                 </nav>
               </div>
               <div className="flex items-center gap-3">
@@ -62,6 +66,7 @@ export default function App() {
               <Route path="/" element={<FindRides />} />
               <Route path="/publish" element={<PublishRide />} />
               <Route path="/my-rides" element={<MyRides />} />
+              <Route path="/profile" element={<VerifyProfile />} />
             </Routes>
           </main>
         </div>

@@ -161,8 +161,23 @@ export default function MyRides() {
                             />
                           )}
                           <div>
-                            <div className="font-semibold text-slate-800">
-                              {req.riderName || 'Verified Rider'} · {req.seatsRequested} seat(s)
+                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-800">
+                              <span>{req.riderName || 'Verified Rider'} · {req.seatsRequested} seat(s)</span>
+                              {req.riderPhoneVerified && (
+                                <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                                  Phone Verified
+                                </span>
+                              )}
+                              {req.riderIdVerified && (
+                                <span className="text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded-full">
+                                  ID Verified
+                                </span>
+                              )}
+                              {!req.riderPhoneVerified && !req.riderIdVerified && (
+                                <span className="text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200 px-1.5 py-0.5 rounded-full">
+                                  Basic
+                                </span>
+                              )}
                             </div>
                             {(req.pickupLabel || req.dropLabel) && (
                               <div className="text-slate-500">

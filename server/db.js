@@ -36,19 +36,94 @@ function mapRideRow(row) {
   };
 }
 
-export async function upsertUser({ id, name, email, avatarUrl }) {
+function mapUserRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    avatarUrl: row.avatar_url,
+    phoneNumber: row.phone_number || null,
+    phoneVerified: Boolean(row.phone_verified),
+    idVerified: Boolean(row.id_verified),
+    idVerifiedAt: row.id_verified_at || null,
+    trustLevel: row.trust_level || 'BASIC',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function upsertUser({
+  id,
+  name,
+  email,
+  avatarUrl,
+  phoneNumber = null,
+  phoneVerified = false,
+}) {
+  const initialTrust = phoneVerified ? 'PHONE_VERIFIED' : 'BASIC';
   const { rows } = await pool.query(
-    `INSERT INTO users (id, name, email, avatar_url)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO users (id, name, email, avatar_url, phone_number, phone_verified, trust_level)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (id) DO UPDATE SET
        name = EXCLUDED.name,
        email = EXCLUDED.email,
        avatar_url = EXCLUDED.avatar_url,
+       phone_number = COALESCE(NULLIF(users.phone_number, ''), EXCLUDED.phone_number),
+       phone_verified = users.phone_verified OR EXCLUDED.phone_verified,
+       trust_level = CASE
+         WHEN users.id_verified THEN 'ID_VERIFIED'
+         WHEN (users.phone_verified OR EXCLUDED.phone_verified) THEN 'PHONE_VERIFIED'
+         ELSE 'BASIC'
+       END,
        updated_at = NOW()
      RETURNING *`,
-    [id, name, email || null, avatarUrl || null]
+    [id, name, email || null, avatarUrl || null, phoneNumber, Boolean(phoneVerified), initialTrust]
   );
-  return rows[0];
+  return mapUserRow(rows[0]);
+}
+
+export async function getUserById(userId) {
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [userId]);
+  return rows[0] ? mapUserRow(rows[0]) : null;
+}
+
+export async function isPhoneTakenByOtherUser(phoneNumber, currentUserId) {
+  const { rows } = await pool.query(
+    `SELECT id FROM users
+     WHERE phone_number = $1 AND phone_verified = TRUE AND id <> $2
+     LIMIT 1`,
+    [phoneNumber, currentUserId]
+  );
+  return rows.length > 0;
+}
+
+export async function markPhoneVerified(userId, phoneNumber) {
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET phone_number = $2,
+         phone_verified = TRUE,
+         trust_level = CASE WHEN id_verified THEN 'ID_VERIFIED' ELSE 'PHONE_VERIFIED' END,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [userId, phoneNumber]
+  );
+  return rows[0] ? mapUserRow(rows[0]) : null;
+}
+
+export async function markIdVerified(userId, kycProviderRef) {
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET id_verified = TRUE,
+         id_verified_at = NOW(),
+         kyc_provider_ref = $2,
+         trust_level = 'ID_VERIFIED',
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [userId, kycProviderRef || null]
+  );
+  return rows[0] ? mapUserRow(rows[0]) : null;
 }
 
 export async function initDB() {
@@ -195,6 +270,9 @@ function mapRequestRow(row) {
     riderId: row.rider_id,
     riderName: row.rider_name || null,
     riderAvatar: row.rider_avatar || null,
+    riderPhoneVerified: Boolean(row.rider_phone_verified),
+    riderIdVerified: Boolean(row.rider_id_verified),
+    riderTrustLevel: row.rider_trust_level || 'BASIC',
     pickupLabel: row.pickup_label,
     dropLabel: row.drop_label,
     seatsRequested: row.seats_requested,
@@ -355,7 +433,10 @@ export async function getDriverRidesWithRequests(driverId) {
     `SELECT
        rr.*,
        ru.name AS rider_name,
-       ru.avatar_url AS rider_avatar
+       ru.avatar_url AS rider_avatar,
+       ru.phone_verified AS rider_phone_verified,
+       ru.id_verified AS rider_id_verified,
+       ru.trust_level AS rider_trust_level
      FROM ride_requests rr
      LEFT JOIN users ru ON ru.id = rr.rider_id
      WHERE rr.ride_id = ANY($1::bigint[])

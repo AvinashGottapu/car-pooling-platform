@@ -5,6 +5,7 @@ import {
   addRide,
   searchMatchingRides,
   getDriverRidesWithRequests,
+  getUserById,
 } from '../db.js';
 import { buildRideRoute, geocodePlace, suggestPlaces } from '../services/routing.js';
 import { syncClerkUser } from '../services/clerkUser.js';
@@ -173,6 +174,7 @@ export async function createRide(req, res) {
     estimatedArrivalAt,
     vehicleType,
     vehicleModel,
+    vehiclePlate,
     totalSeats,
     pricePerSeat,
   } = req.body;
@@ -235,7 +237,45 @@ export async function createRide(req, res) {
     return res.status(400).json({ error: 'pricePerSeat must be 0 or greater.' });
   }
 
-  // 5. Resolve PostGIS route (origin -> viaStops -> destination)
+  // 5. Enforce Driver Verification Gate (Phone + Government ID + Active Driving License)
+  const driverProfile = await getUserById(userId);
+  if (!driverProfile?.phoneVerified) {
+    return res.status(403).json({
+      error: 'Please verify your phone number in Profile before publishing a ride.',
+    });
+  }
+  if (!driverProfile.idVerified) {
+    return res.status(403).json({
+      error: 'Please verify a Government ID (Aadhaar, PAN, Voter ID, or Passport) in Profile before publishing.',
+    });
+  }
+  const hasValidDl =
+    driverProfile.dlStatus === 'VERIFIED' &&
+    driverProfile.dlExpiresAt &&
+    new Date(driverProfile.dlExpiresAt).getTime() > Date.now();
+  if (!hasValidDl) {
+    return res.status(403).json({
+      error: 'Please verify an active Driving License in Profile before publishing a ride.',
+    });
+  }
+  const requiredClass = vehicleType === 'CAR' ? 'LMV' : 'MCWG';
+  if (!Array.isArray(driverProfile.dlClasses) || !driverProfile.dlClasses.includes(requiredClass)) {
+    return res.status(403).json({
+      error: `Your Driving License must cover ${requiredClass} to publish a ${vehicleType} ride.`,
+    });
+  }
+
+  const cleanModel = typeof vehicleModel === 'string' ? vehicleModel.trim() : '';
+  if (cleanModel.length < 2) {
+    return res.status(400).json({ error: 'Vehicle model is required (at least 2 characters).' });
+  }
+
+  const cleanPlate = typeof vehiclePlate === 'string' ? vehiclePlate.trim().toUpperCase() : '';
+  if (cleanPlate.length < 4) {
+    return res.status(400).json({ error: 'Vehicle number plate is required (at least 4 characters).' });
+  }
+
+  // 6. Resolve PostGIS route (origin -> viaStops -> destination)
   const rawViaStops = Array.isArray(viaStops)
     ? viaStops
     : typeof viaStops === 'string'
@@ -266,7 +306,8 @@ export async function createRide(req, res) {
       departureAt: departureDate.toISOString(),
       estimatedArrivalAt: arrivalDate.toISOString(),
       vehicleType,
-      vehicleModel: typeof vehicleModel === 'string' && vehicleModel.trim() ? vehicleModel.trim() : null,
+      vehicleModel: cleanModel,
+      vehiclePlate: cleanPlate,
       totalSeats: seatsNum,
       availableSeats: seatsNum,
       pricePerSeat: priceNum,

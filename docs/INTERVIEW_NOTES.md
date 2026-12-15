@@ -79,3 +79,21 @@
 - **How we solved it:** `syncClerkUser(userId)` fetches the user's name, email, and avatar from Clerk and upserts them into PostgreSQL's `users` table (cached for 5 minutes in memory) so ride cards and request lists show real profiles.
 
 ---
+
+
+## Feature 4: User Profile & Phone OTP Verification (`GET /api/users/me`, `POST /api/users/verify-phone/*`)
+
+### Why Phone Verification?
+- **Problem:** Gmail/Google accounts take 10 seconds to create, so fake accounts can spam join requests or not show up at pickup.
+- **How we solved it:** Added a 6-digit **Phone OTP** flow (`start` → `confirm`) with a 5-minute expiry and a limit of 5 wrong attempts (`429 Too Many Requests`). Sends real SMS via Twilio when configured, and falls back to `devOtp` in local dev.
+
+### Problem - 1: Same Phone Number Used on Multiple Accounts
+- **Problem:** Without a uniqueness rule, one person could verify the same mobile number on 2–3 different accounts.
+- **How we solved it:** Added a partial unique index `users_verified_phone_idx` (`UNIQUE (phone_number) WHERE phone_verified = TRUE AND phone_number IS NOT NULL`) so duplicate attempts return `409 Conflict`.
+- **Why an Index instead of `ADD CONSTRAINT UNIQUE`?** PostgreSQL's `ADD CONSTRAINT UNIQUE` does **not** support a `WHERE` condition—it would lock even unverified numbers (`phone_verified = FALSE`). A `CREATE UNIQUE INDEX ... WHERE ...` enforces uniqueness **only** on verified numbers (and under the hood, every `UNIQUE` constraint in PostgreSQL uses a B-Tree index anyway).
+
+### Problem - 2: Protecting User Privacy
+- **Problem:** Exposing a user's real phone number on public cards or incoming requests is unsafe.
+- **How we solved it:** `/api/users/me` masks the phone number (`+91••••0979`), and drivers reviewing requests on **My Rides** only see `riderPhoneVerified` (**Phone Verified** badge) — never the raw phone number.
+
+---

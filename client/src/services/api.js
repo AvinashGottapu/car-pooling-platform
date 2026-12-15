@@ -106,3 +106,13 @@ export async function confirmPhoneVerification(otp, token) {
   const { data } = await api.post('/api/users/verify-phone/confirm', { otp }, authConfig(token));
   return data;
 }
+
+export async function verifyId(payload, token) {
+  const { data } = await api.post('/api/users/verify-id', payload, authConfig(token));
+  return data;
+}
+
+export async function verifyDriver(payload, token) {
+  const { data } = await api.post('/api/users/verify-driver', payload, authConfig(token));
+  return data;
+}

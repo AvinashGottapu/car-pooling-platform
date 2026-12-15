@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth, SignInButton } from '@clerk/react';
-import { ShieldCheck, Phone, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Phone, CheckCircle2, Car } from 'lucide-react';
 import {
   getMe,
   startPhoneVerification,
   confirmPhoneVerification,
+  verifyId,
+  verifyDriver,
 } from '../services/api';
 
 const TRUST_BADGE = {
@@ -23,6 +25,15 @@ export default function VerifyProfile() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  // Government ID state
+  const [idType, setIdType] = useState('AADHAAR');
+  const [idNumber, setIdNumber] = useState('');
+
+  // Driving License state
+  const [dlNumber, setDlNumber] = useState('');
+  const [dlClasses, setDlClasses] = useState(['LMV']);
+  const [dlExpiresAt, setDlExpiresAt] = useState('');
 
   const loadProfile = useCallback(async () => {
     if (!isSignedIn) return;
@@ -74,6 +85,51 @@ export default function VerifyProfile() {
       setSuccess('Phone number verified!');
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Could not verify OTP');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifyId(e) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      setBusy(true);
+      const token = await getToken();
+      const updated = await verifyId({ idType, idNumber: idNumber.trim() }, token);
+      setProfile(updated);
+      setIdNumber('');
+      setSuccess(`${idType} verified!`);
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Could not verify ID');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleDlClass(cls) {
+    setDlClasses((prev) =>
+      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls]
+    );
+  }
+
+  async function handleVerifyDriver(e) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      setBusy(true);
+      const token = await getToken();
+      const updated = await verifyDriver(
+        { dlNumber: dlNumber.trim(), dlClasses, dlExpiresAt },
+        token
+      );
+      setProfile(updated);
+      setDlNumber('');
+      setSuccess('Driving License verified! You can now publish rides.');
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Could not verify Driving License');
     } finally {
       setBusy(false);
     }
@@ -213,7 +269,7 @@ export default function VerifyProfile() {
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-2 shadow-sm">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-semibold text-slate-900 text-sm">
                 <ShieldCheck className="w-4 h-4 text-indigo-600" />
@@ -222,7 +278,7 @@ export default function VerifyProfile() {
               {profile.idVerified ? (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  ID Verified
+                  Verified ({profile.idType})
                 </span>
               ) : (
                 <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
@@ -230,9 +286,132 @@ export default function VerifyProfile() {
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500">
-              DigiLocker / Government ID &amp; Driver License verification will appear here next.
-            </p>
+
+            {!profile.idVerified && (
+              <form onSubmit={handleVerifyId} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select
+                    value={idType}
+                    onChange={(e) => setIdType(e.target.value)}
+                    className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="AADHAAR">Aadhaar (12 digits)</option>
+                    <option value="PAN">PAN</option>
+                    <option value="VOTER_ID">Voter ID</option>
+                    <option value="PASSPORT">Passport</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder={
+                      idType === 'AADHAAR'
+                        ? '12-digit Aadhaar'
+                        : idType === 'PAN'
+                          ? 'e.g. ABCDE1234F'
+                          : 'Document number'
+                    }
+                    value={idNumber}
+                    onChange={(e) => setIdNumber(e.target.value)}
+                    className="sm:col-span-2 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer"
+                >
+                  {busy ? 'Verifying...' : 'Verify Government ID'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-semibold text-slate-900 text-sm">
+                <Car className="w-4 h-4 text-indigo-600" />
+                Driving License (Required to Publish Rides)
+              </div>
+              {profile.dlStatus === 'VERIFIED' ? (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Verified ({profile.dlNumberMasked})
+                </span>
+              ) : (
+                <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+                  {profile.dlStatus}
+                </span>
+              )}
+            </div>
+
+            {profile.dlStatus === 'VERIFIED' ? (
+              <div className="text-xs text-slate-600">
+                Classes: <span className="font-semibold">{profile.dlClasses?.join(', ')}</span> ·
+                Expires:{' '}
+                <span className="font-semibold">
+                  {profile.dlExpiresAt ? new Date(profile.dlExpiresAt).toLocaleDateString() : '-'}
+                </span>
+              </div>
+            ) : (
+              <form onSubmit={handleVerifyDriver} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      License Number
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. AP3120200012345"
+                      value={dlNumber}
+                      onChange={(e) => setDlNumber(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Valid Until (Expiry)
+                    </label>
+                    <input
+                      type="date"
+                      value={dlExpiresAt}
+                      onChange={(e) => setDlExpiresAt(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Vehicle Classes Covered
+                  </label>
+                  <div className="flex gap-4 text-xs">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dlClasses.includes('LMV')}
+                        onChange={() => toggleDlClass('LMV')}
+                      />
+                      LMV (Car)
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dlClasses.includes('MCWG')}
+                        onChange={() => toggleDlClass('MCWG')}
+                      />
+                      MCWG (Bike)
+                    </label>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer"
+                >
+                  {busy ? 'Verifying...' : 'Verify Driving License'}
+                </button>
+              </form>
+            )}
           </div>
         </>
       ) : null}

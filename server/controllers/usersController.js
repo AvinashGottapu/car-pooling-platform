@@ -1,7 +1,13 @@
 import crypto from 'crypto';
 import axios from 'axios';
 import { getAuth } from '@clerk/express';
-import { getUserById, isPhoneTakenByOtherUser, markPhoneVerified } from '../db.js';
+import {
+  getUserById,
+  isPhoneTakenByOtherUser,
+  markPhoneVerified,
+  markIdVerified,
+  markDriverVerified,
+} from '../db.js';
 import { syncClerkUser } from '../services/clerkUser.js';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -160,4 +166,92 @@ export async function confirmPhoneVerification(req, res) {
     }
     throw err;
   }
+}
+
+const VALID_ID_TYPES = new Set(['AADHAAR', 'PAN', 'VOTER_ID', 'PASSPORT']);
+const VALID_DL_CLASSES = new Set(['LMV', 'MCWG']);
+
+function maskDocumentNumber(raw) {
+  const clean = String(raw || '').replace(/\s+/g, '').toUpperCase();
+  if (clean.length <= 4) return '••••';
+  return `${clean.slice(0, 4)}${'•'.repeat(Math.max(4, clean.length - 8))}${clean.slice(-4)}`;
+}
+
+/**
+ * POST /api/users/verify-id - Pluggable Government ID KYC verification.
+ */
+export async function verifyId(req, res) {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Please sign in to verify your ID.' });
+  }
+
+  const idType = String(req.body?.idType || '').trim().toUpperCase();
+  const idNumber = String(req.body?.idNumber || '').replace(/\s+/g, '');
+
+  if (!VALID_ID_TYPES.has(idType)) {
+    return res.status(400).json({
+      error: 'idType must be AADHAAR, PAN, VOTER_ID, or PASSPORT.',
+    });
+  }
+
+  if (idType === 'AADHAAR' && !/^\d{12}$/.test(idNumber)) {
+    return res.status(400).json({ error: 'Aadhaar must be a valid 12-digit number.' });
+  }
+  if (idType === 'PAN' && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(idNumber)) {
+    return res.status(400).json({ error: 'Enter a valid 10-character PAN number.' });
+  }
+  if ((idType === 'VOTER_ID' || idType === 'PASSPORT') && idNumber.length < 6) {
+    return res.status(400).json({ error: `Enter a valid ${idType} number.` });
+  }
+
+  await syncClerkUser(userId);
+  const kycRef = `kyc_${idType.toLowerCase()}_${crypto.randomBytes(6).toString('hex')}`;
+  const updated = await markIdVerified(userId, idType, kycRef);
+  res.json({
+    ...updated,
+    phoneNumber: maskPhone(updated.phoneNumber),
+  });
+}
+
+/**
+ * POST /api/users/verify-driver - Pluggable Driving License (DL) verification.
+ */
+export async function verifyDriver(req, res) {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Please sign in to verify your Driving License.' });
+  }
+
+  const dlNumber = String(req.body?.dlNumber || '').replace(/[\s-]/g, '').toUpperCase();
+  const rawClasses = Array.isArray(req.body?.dlClasses) ? req.body.dlClasses : [];
+  const dlClasses = [...new Set(rawClasses.map((c) => String(c).trim().toUpperCase()))].filter((c) =>
+    VALID_DL_CLASSES.has(c)
+  );
+  const dlExpiresAt = req.body?.dlExpiresAt;
+
+  if (dlNumber.length < 8 || !/^[A-Z0-9]+$/.test(dlNumber)) {
+    return res.status(400).json({ error: 'Enter a valid Driving License number (at least 8 characters).' });
+  }
+
+  if (dlClasses.length === 0) {
+    return res.status(400).json({ error: 'Select at least one license class: LMV (Car) or MCWG (Bike).' });
+  }
+
+  const expiryDate = new Date(dlExpiresAt);
+  if (!dlExpiresAt || Number.isNaN(expiryDate.getTime()) || expiryDate.getTime() <= Date.now()) {
+    return res.status(400).json({ error: 'Driving License expiry date must be in the future.' });
+  }
+
+  await syncClerkUser(userId);
+  const updated = await markDriverVerified(userId, {
+    dlNumberMasked: maskDocumentNumber(dlNumber),
+    dlClasses,
+    dlExpiresAt: expiryDate.toISOString(),
+  });
+
+  res.json({
+    ...updated,
+    phoneNumber: maskPhone(updated.phoneNumber),
+  });
 }

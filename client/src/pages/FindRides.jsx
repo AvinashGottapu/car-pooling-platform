@@ -250,7 +250,7 @@ export default function FindRides() {
                         </span>
                       </div>
                       {r.driverName && (
-                        <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-600">
+                        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-slate-600">
                           {r.driverAvatar && (
                             <img
                               src={r.driverAvatar}
@@ -259,6 +259,21 @@ export default function FindRides() {
                             />
                           )}
                           <span>Driver: {r.driverName}</span>
+                          {r.driverIdVerified && (
+                            <span className="text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded-full">
+                              ID Verified
+                            </span>
+                          )}
+                          {r.driverDlVerified && (
+                            <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                              DL Verified
+                            </span>
+                          )}
+                          {r.vehiclePlate && (
+                            <span className="text-[10px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                              {r.vehiclePlate}
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>

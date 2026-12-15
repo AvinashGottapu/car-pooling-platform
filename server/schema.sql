@@ -70,6 +70,7 @@ ALTER TABLE rides ADD COLUMN IF NOT EXISTS via_stops TEXT[] NOT NULL DEFAULT '{}
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS origin_point GEOMETRY(Point, 4326);
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS destination_point GEOMETRY(Point, 4326);
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS route_geom GEOMETRY(LineString, 4326);
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS vehicle_plate TEXT;
 
 CREATE INDEX IF NOT EXISTS rides_route_geog_idx
   ON rides USING GIST ((route_geom::geography));
@@ -101,6 +102,22 @@ ALTER TABLE users ADD CONSTRAINT users_trust_level_check
 CREATE UNIQUE INDEX IF NOT EXISTS users_verified_phone_idx
   ON users (phone_number)
   WHERE phone_verified = TRUE AND phone_number IS NOT NULL;
+
+-- Government ID type & Driver License (DL) verification
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_type TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dl_status TEXT NOT NULL DEFAULT 'UNVERIFIED';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dl_number_masked TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dl_classes TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dl_expires_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS vehicle_plate TEXT;
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_id_type_check;
+ALTER TABLE users ADD CONSTRAINT users_id_type_check
+  CHECK (id_type IS NULL OR id_type IN ('AADHAAR', 'PAN', 'VOTER_ID', 'PASSPORT'));
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_dl_status_check;
+ALTER TABLE users ADD CONSTRAINT users_dl_status_check
+  CHECK (dl_status IN ('UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED'));
 
 -- Feature 3: Request-to-Join + Driver Approval
 CREATE TABLE IF NOT EXISTS ride_requests (

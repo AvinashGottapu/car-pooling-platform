@@ -25,6 +25,7 @@ function mapRideRow(row) {
     estimatedArrivalAt: row.estimated_arrival_at,
     vehicleType: row.vehicle_type,
     vehicleModel: row.vehicle_model,
+    vehiclePlate: row.vehicle_plate || null,
     totalSeats: row.total_seats,
     availableSeats: row.available_seats,
     pricePerSeat: Number(row.price_per_seat),
@@ -32,6 +33,8 @@ function mapRideRow(row) {
     viaStops: row.via_stops || [],
     driverName: row.driver_name || null,
     driverAvatar: row.driver_avatar || null,
+    driverIdVerified: Boolean(row.driver_id_verified),
+    driverDlVerified: row.driver_dl_status === 'VERIFIED',
     createdAt: row.created_at,
   };
 }
@@ -45,7 +48,12 @@ function mapUserRow(row) {
     phoneNumber: row.phone_number || null,
     phoneVerified: Boolean(row.phone_verified),
     idVerified: Boolean(row.id_verified),
+    idType: row.id_type || null,
     idVerifiedAt: row.id_verified_at || null,
+    dlStatus: row.dl_status || 'UNVERIFIED',
+    dlNumberMasked: row.dl_number_masked || null,
+    dlClasses: row.dl_classes || [],
+    dlExpiresAt: row.dl_expires_at || null,
     trustLevel: row.trust_level || 'BASIC',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -111,17 +119,33 @@ export async function markPhoneVerified(userId, phoneNumber) {
   return rows[0] ? mapUserRow(rows[0]) : null;
 }
 
-export async function markIdVerified(userId, kycProviderRef) {
+export async function markIdVerified(userId, idType, kycProviderRef) {
   const { rows } = await pool.query(
     `UPDATE users
      SET id_verified = TRUE,
+         id_type = $2,
          id_verified_at = NOW(),
-         kyc_provider_ref = $2,
+         kyc_provider_ref = $3,
          trust_level = 'ID_VERIFIED',
          updated_at = NOW()
      WHERE id = $1
      RETURNING *`,
-    [userId, kycProviderRef || null]
+    [userId, idType, kycProviderRef || null]
+  );
+  return rows[0] ? mapUserRow(rows[0]) : null;
+}
+
+export async function markDriverVerified(userId, { dlNumberMasked, dlClasses, dlExpiresAt }) {
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET dl_status = 'VERIFIED',
+         dl_number_masked = $2,
+         dl_classes = $3,
+         dl_expires_at = $4,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [userId, dlNumberMasked, dlClasses, dlExpiresAt]
   );
   return rows[0] ? mapUserRow(rows[0]) : null;
 }
@@ -134,7 +158,12 @@ export async function initDB() {
 
 export async function getRides() {
   const { rows } = await pool.query(
-    `SELECT r.*, u.name AS driver_name, u.avatar_url AS driver_avatar
+    `SELECT
+       r.*,
+       u.name AS driver_name,
+       u.avatar_url AS driver_avatar,
+       u.id_verified AS driver_id_verified,
+       u.dl_status AS driver_dl_status
      FROM rides r
      LEFT JOIN users u ON u.id = r.driver_id
      ORDER BY r.created_at DESC`
@@ -160,6 +189,7 @@ export async function addRide(ride) {
       estimated_arrival_at,
       vehicle_type,
       vehicle_model,
+      vehicle_plate,
       total_seats,
       available_seats,
       price_per_seat,
@@ -170,11 +200,11 @@ export async function addRide(ride) {
       destination_point,
       route_geom
     ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-      $13,
-      ST_SetSRID(ST_MakePoint($14, $15), 4326),
-      ST_SetSRID(ST_MakePoint($16, $17), 4326),
-      ST_SetSRID(ST_GeomFromGeoJSON($18), 4326)
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+      $14,
+      ST_SetSRID(ST_MakePoint($15, $16), 4326),
+      ST_SetSRID(ST_MakePoint($17, $18), 4326),
+      ST_SetSRID(ST_GeomFromGeoJSON($19), 4326)
     )
     RETURNING *`,
     [
@@ -185,6 +215,7 @@ export async function addRide(ride) {
       ride.estimatedArrivalAt,
       ride.vehicleType,
       ride.vehicleModel,
+      ride.vehiclePlate || null,
       ride.totalSeats,
       ride.availableSeats,
       ride.pricePerSeat,
@@ -239,6 +270,8 @@ export async function searchMatchingRides({
       r.*,
       u.name AS driver_name,
       u.avatar_url AS driver_avatar,
+      u.id_verified AS driver_id_verified,
+      u.dl_status AS driver_dl_status,
       ROUND((ST_Distance(r.route_geom::geography, s.pickup_pt::geography) / 1000.0)::numeric, 2) AS pickup_distance_km,
       ROUND((ST_Distance(r.route_geom::geography, s.drop_pt::geography) / 1000.0)::numeric, 2) AS drop_distance_km
     FROM rides r

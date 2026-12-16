@@ -5,11 +5,15 @@ import {
   acceptRequest,
   rejectRequest,
 } from '../controllers/requestsController.js';
+import { listRequestMessages } from '../controllers/messagesController.js';
 
 const router = express.Router();
 
 // GET /api/requests/mine - list signed-in rider's requests
 router.get('/mine', listMyRequests);
+
+// GET /api/requests/:id/messages - chat history for an ACCEPTED request
+router.get('/:id/messages', listRequestMessages);
 
 // PATCH /api/requests/:id/cancel - rider cancels a PENDING or ACCEPTED request
 router.patch('/:id/cancel', cancelRequest);

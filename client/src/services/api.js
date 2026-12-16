@@ -116,3 +116,8 @@ export async function verifyDriver(payload, token) {
   const { data } = await api.post('/api/users/verify-driver', payload, authConfig(token));
   return data;
 }
+
+export async function getRequestMessages(requestId, token) {
+  const { data } = await api.get(`/api/requests/${requestId}/messages`, authConfig(token));
+  return data;
+}

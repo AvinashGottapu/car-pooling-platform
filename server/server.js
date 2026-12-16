@@ -1,3 +1,4 @@
+import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
@@ -6,6 +7,7 @@ import ridesRouter from './routes/rides.js';
 import requestsRouter from './routes/requests.js';
 import usersRouter from './routes/users.js';
 import { initDB } from './db.js';
+import { initSocket } from './socket.js';
 
 dotenv.config();
 
@@ -23,11 +25,13 @@ app.get('/', (req, res) => {
 });
 
 const PORT = process.env.PORT || 4000;
+const httpServer = http.createServer(app);
+initSocket(httpServer);
 
 initDB()
   .then(() => {
     console.log('PostgreSQL + PostGIS schema initialized');
-    app.listen(PORT, () => {
+    httpServer.listen(PORT, () => {
       console.log(`Server listening on port ${PORT}`);
     });
   })

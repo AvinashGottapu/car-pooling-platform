@@ -604,3 +604,65 @@ export async function rejectRideRequest(requestId, driverId) {
 
   return { request: mapRequestRow(updatedRows[0]) };
 }
+
+function mapMessageRow(row) {
+  return {
+    id: String(row.id),
+    requestId: String(row.request_id),
+    senderId: row.sender_id,
+    senderName: row.sender_name || null,
+    senderAvatar: row.sender_avatar || null,
+    body: row.body,
+    createdAt: row.created_at,
+  };
+}
+
+export async function getAuthorizedAcceptedRequest(requestId, userId) {
+  const { rows } = await pool.query(
+    `SELECT rr.id, rr.ride_id, rr.rider_id, rr.status, r.driver_id
+     FROM ride_requests rr
+     JOIN rides r ON r.id = rr.ride_id
+     WHERE rr.id = $1
+     LIMIT 1`,
+    [requestId]
+  );
+  const row = rows[0];
+  if (!row) return { error: 'Request not found.', status: 404 };
+
+  if (row.rider_id !== userId && row.driver_id !== userId) {
+    return { error: 'You are not part of this ride request.', status: 403 };
+  }
+
+  if (row.status !== 'ACCEPTED') {
+    return { error: 'Chat is only available for accepted requests.', status: 409 };
+  }
+
+  return { request: row };
+}
+
+export async function getMessagesByRequestId(requestId) {
+  const { rows } = await pool.query(
+    `SELECT m.*, u.name AS sender_name, u.avatar_url AS sender_avatar
+     FROM messages m
+     LEFT JOIN users u ON u.id = m.sender_id
+     WHERE m.request_id = $1
+     ORDER BY m.created_at ASC`,
+    [requestId]
+  );
+  return rows.map(mapMessageRow);
+}
+
+export async function addMessage({ requestId, senderId, body }) {
+  const { rows } = await pool.query(
+    `WITH inserted AS (
+       INSERT INTO messages (request_id, sender_id, body)
+       VALUES ($1, $2, $3)
+       RETURNING *
+     )
+     SELECT i.*, u.name AS sender_name, u.avatar_url AS sender_avatar
+     FROM inserted i
+     LEFT JOIN users u ON u.id = i.sender_id`,
+    [requestId, senderId, body]
+  );
+  return mapMessageRow(rows[0]);
+}

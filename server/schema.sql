@@ -155,3 +155,20 @@ CREATE UNIQUE INDEX ride_requests_active_rider_idx
 
 CREATE INDEX IF NOT EXISTS ride_requests_ride_status_idx
   ON ride_requests (ride_id, status);
+
+
+-- Feature 6: Real-time chat messages (only for ACCEPTED requests)
+CREATE TABLE IF NOT EXISTS messages (
+  id BIGSERIAL PRIMARY KEY,
+  request_id BIGINT NOT NULL REFERENCES ride_requests(id) ON DELETE CASCADE,
+  sender_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_body_length_check;
+ALTER TABLE messages ADD CONSTRAINT messages_body_length_check
+  CHECK (LENGTH(TRIM(body)) BETWEEN 1 AND 1000);
+
+CREATE INDEX IF NOT EXISTS messages_request_created_idx
+  ON messages (request_id, created_at ASC);

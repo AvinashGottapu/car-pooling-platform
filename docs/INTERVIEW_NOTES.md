@@ -97,3 +97,43 @@
 - **How we solved it:** `/api/users/me` masks the phone number (`+91••••0979`), and drivers reviewing requests on **My Rides** only see `riderPhoneVerified` (**Phone Verified** badge) — never the raw phone number.
 
 ---
+
+
+## Feature 5: Driver Verification & Publish Gate (`POST /api/users/verify-id`, `POST /api/users/verify-driver`)
+
+### Why Asymmetric Verification (Passenger vs. Driver)?
+- **Problem:** Asking passengers for a Driving License creates unnecessary friction, while letting *anyone* publish rides without checking their license or ID is unsafe.
+- **How we solved it:** Passengers only need **Phone OTP** to join, while drivers must pass **all 3 checks** before `POST /api/rides` allows publishing (`403 Forbidden` otherwise):
+  1. **Phone Verified** (`phone_verified = true`)
+  2. **Government ID Verified** (`id_verified = true`, `id_type` in `AADHAAR`, `PAN`, `VOTER_ID`, `PASSPORT`)
+  3. **Active Driving License** (`dl_status = 'VERIFIED'` and `dl_expires_at > NOW()`)
+
+### Problem - 1: Bike License vs. Car License
+- **Problem:** A user with only a Bike license (`MCWG`) shouldn't be able to publish a Car ride (`LMV`).
+- **How we solved it:** We store `dl_classes` (`TEXT[]`), and `POST /api/rides` checks that `CAR` has `LMV` and `BIKE` has `MCWG`.
+
+### Problem - 2: Document Privacy & Multiple Vehicles per Driver
+- **Problem:** Saving raw Aadhaar/DL numbers in the database is risky, and one driver might own both a Bike and a Car.
+- **How we solved it:** We never store raw Aadhaar/PAN/DL numbers — only `id_type`, `kyc_provider_ref`, and `dl_number_masked` (`AP31••••2345`). And `vehicle_model` + `vehicle_plate` (both mandatory) are saved on each **ride** rather than locking the user to one vehicle.
+
+---
+
+
+## Feature 6: Real-Time Ride Chat (`Socket.IO` + PostgreSQL)
+
+### Why In-App Chat?
+- Lets the driver and accepted passenger coordinate the exact pickup spot in real time **without** sharing personal phone numbers.
+
+### Problem - 1: Blocking Spam from Unapproved Users
+- **Problem:** A `PENDING` or `REJECTED` user (or stranger) shouldn't be able to message the driver or read someone else's chat.
+- **How we solved it:** `getAuthorizedAcceptedRequest(requestId, userId)` checks that `status === 'ACCEPTED'` **and** `userId` is either the ride's driver or that accepted passenger — enforced on both `GET /api/requests/:id/messages` and Socket.IO `join_chat` / `send_message`.
+
+### Problem - 2: Authenticating WebSockets with Clerk
+- **Problem:** Normal Express middleware (`clerkMiddleware`) doesn't automatically authenticate `Socket.IO` connections.
+- **How we solved it:** React sends the Clerk JWT via `io(url, { auth: { token } })`, and `io.use(...)` verifies it with `verifyToken(...)` from `@clerk/express` before allowing the connection.
+
+### Problem - 3: Instant Delivery + Keeping Chat History
+- **Problem:** Pure WebSocket messages disappear on refresh if not saved, while DB-only queries aren't real-time.
+- **How we solved it:** On `send_message`, the server first saves the message in PostgreSQL (`messages` table) and then emits `new_message` to the `request:<id>` room. Opening `/messages` loads past messages via REST and receives new ones live over Socket.IO.
+
+---
